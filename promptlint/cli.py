@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -39,6 +40,7 @@ def build_parser():
         help="maximum prose line width (default: %(default)s)",
     )
     parser.add_argument("--quiet", action="store_true", help="print the summary only")
+    parser.add_argument("--json", action="store_true", help="print a JSON report instead of text")
     return parser
 
 
@@ -68,19 +70,28 @@ def main(argv=None):
         for name in missing:
             print(f"promptlint: no such file: {name}", file=sys.stderr)
         return EXIT_USAGE
-    total = 0
+    results = []
     for path in files:
         try:
             text = path.read_text(encoding="utf-8")
         except OSError as error:
             print(f"promptlint: cannot read {path}: {error}", file=sys.stderr)
             return EXIT_USAGE
-        issues = lint_text(text, str(path), args.max_tokens, args.max_line)
-        for issue in issues:
-            total += 1
-            if not args.quiet:
-                print(format_issue(issue))
-    print(f"promptlint: {len(files)} file(s), {total} issue(s)")
+        results.append((path, lint_text(text, str(path), args.max_tokens, args.max_line)))
+    total = sum(len(issues) for _path, issues in results)
+    if args.json:
+        payload = {
+            "files": [str(path) for path, _issues in results],
+            "issues": [issue.as_dict() for _path, issues in results for issue in issues],
+            "total": total,
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        for _path, issues in results:
+            for issue in issues:
+                if not args.quiet:
+                    print(format_issue(issue))
+        print(f"promptlint: {len(files)} file(s), {total} issue(s)")
     return EXIT_ISSUES if total else EXIT_OK
 
 
